@@ -4,7 +4,7 @@
 <h1 align="center">Désinstalleur Linux Ubuntu</h1>
 <p align="center">Retrouvez vos applications par leur icône et désinstallez-les sans ouvrir le terminal.</p>
 <p align="center">
-  <strong><a href="https://github.com/floriandaeder82-prog/Desinstalleur-Linux-Ubuntu/releases/download/v2.0.0/Desinstalleur-Linux-Ubuntu_2.0.0_all.deb">Télécharger le paquet Ubuntu (.deb)</a></strong>
+  <strong><a href="https://github.com/floriandaeder82-prog/Desinstalleur-Linux-Ubuntu/raw/refs/tags/v2.0.0/telechargements/2.0.0/Desinstalleur-Linux-Ubuntu_2.0.0_all.deb">Télécharger le paquet Ubuntu (.deb)</a></strong>
   · <a href="https://github.com/floriandaeder82-prog/Desinstalleur-Linux-Ubuntu/releases/tag/v2.0.0">Version 2.0.0</a>
   · <a href="GUIDE.md">Guide en français</a>
 </p>
@@ -13,7 +13,7 @@
 
 ## Installer ou mettre à jour
 
-1. [Téléchargez le fichier .deb](https://github.com/floriandaeder82-prog/Desinstalleur-Linux-Ubuntu/releases/download/v2.0.0/Desinstalleur-Linux-Ubuntu_2.0.0_all.deb). Si la version 1.1.1 est ouverte, fermez-la.
+1. [Téléchargez le fichier .deb](https://github.com/floriandaeder82-prog/Desinstalleur-Linux-Ubuntu/raw/refs/tags/v2.0.0/telechargements/2.0.0/Desinstalleur-Linux-Ubuntu_2.0.0_all.deb). Si la version 1.1.1 est ouverte, fermez-la.
 2. Dans **Fichiers**, ouvrez le paquet avec le **Centre d’applications** ou l’installateur de logiciels. Cliquez sur **Installer** ou **Mettre à jour** et validez la demande du système.
 3. Cherchez **Désinstalleur Linux Ubuntu** dans le menu des applications.
 

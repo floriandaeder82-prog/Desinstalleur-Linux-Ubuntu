@@ -1,6 +1,6 @@
 __pycache__/
 *.py[cod]
 .venv/
-*.deb
+/*.deb
 /Desinstalleur-Linux-Ubuntu_2.0.0.zip
 /SHA256SUMS
