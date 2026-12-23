@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Désinstalleur Linux Ubuntu
+Comment=Désinstaller graphiquement des applications APT, Snap, Flatpak, AppImage et Pipx
+Exec=desinstalleur-linux-ubuntu
+Icon=desinstalleur-linux-ubuntu
+Terminal=false
+Categories=Settings;PackageManager;
+Keywords=uninstall;remove;désinstaller;supprimer;applications;purger;programmes;
+StartupNotify=true
+StartupWMClass=desinstalleur-linux-ubuntu
