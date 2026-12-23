@@ -1,12 +1,20 @@
-# Utiliser Désinstalleur Linux Ubuntu
+# Utiliser Soft Uninstaller
 
-[Retour au projet](README.md) · [Télécharger la version 2.0.0](https://github.com/floriandaeder82-prog/Desinstalleur-Linux-Ubuntu/releases/tag/v2.0.0)
+[Retour au projet](README.md) · [Télécharger la version 3.0.0](https://github.com/floriandaeder82-prog/Desinstalleur-Linux-Ubuntu/releases/tag/v3.0.0)
 
 ## Première ouverture
 
-Téléchargez le fichier qui se termine par **.deb**. Si vous avez choisi l’archive complète, extrayez-la d’abord dans **Fichiers**. Un clic droit sur le paquet permet de choisir **Ouvrir avec** puis le **Centre d’applications** ou l’installateur de logiciels. La version 2.0.0 peut mettre à jour la version 1.1.1.
+Téléchargez le [paquet Ubuntu (.deb)](https://github.com/floriandaeder82-prog/Desinstalleur-Linux-Ubuntu/raw/refs/tags/v3.0.0/telechargements/3.0.0/Soft-Uninstaller_3.0.0_all.deb). Si vous avez choisi l’archive complète, extrayez-la d’abord dans **Fichiers**. Un clic droit sur le paquet permet de choisir **Ouvrir avec** puis le **Centre d’applications** ou l’installateur de logiciels. Fermez l’ancienne application avant de mettre à jour la version 1.1.1 ou 2.0.0.
 
-Une fois l’installation terminée, ouvrez le Désinstalleur depuis le menu des applications de votre session habituelle. Le bureau demande les autorisations nécessaires au moment de l’opération.
+Une fois l’installation terminée, ouvrez **Soft Uninstaller** depuis le menu des applications de votre session habituelle. Le bureau demande les autorisations nécessaires au moment de l’opération.
+
+## Choisir la langue
+
+Au premier démarrage, cliquez sur **Utiliser la langue du système** ou sélectionnez une langue fixe, puis validez. Le bouton portant le code de la langue dans la barre d’outils ouvre à nouveau ce choix. La modification prend effet immédiatement.
+
+En mode automatique, la langue est déterminée à chaque démarrage. Si la session ne propose aucune des langues prises en charge, le logiciel utilise l’anglais. Les dix traductions sont intégrées et fonctionnent hors ligne.
+
+[Voir les dix interfaces](README.md#langues-et-aperçus)
 
 ## Trouver le bon logiciel
 
@@ -23,7 +31,7 @@ La somme des tailles connues donne une indication. L’espace libéré dépend a
 
 1. Fermez l’application à retirer et sauvegardez vos fichiers importants.
 2. Sélectionnez le logiciel. Le mode **Simple** est rétabli à chaque nouvelle sélection.
-3. Pour nettoyer aussi des réglages ou des données, choisissez **En profondeur**. [Comparez les effets selon le format](README.md#choisir-ce-qui-sera-retiré).
+3. Pour nettoyer aussi des réglages ou des données, choisissez **En profondeur**. [Comparez les effets selon le format](README.md#désinstaller-un-logiciel).
 4. Cliquez sur **Désinstaller…**. Lisez les noms des paquets concernés et vérifiez chaque chemin avant de cocher une option. Annulez si un élément que vous souhaitez garder apparaît.
 5. Confirmez. Attendez le message de fin et l’actualisation de la liste.
 
@@ -35,7 +43,7 @@ La somme des tailles connues donne une indication. L’espace libéré dépend a
 - **AppImage** permet de mettre à la corbeille le fichier, puis, sur demande, ses dossiers portables `.home` et `.config` et des raccourcis directs.
 - **APT et Pipx** peuvent proposer des éléments dont le nom correspond à l’identifiant du logiciel ou du lanceur dans les dossiers de configuration et de cache. Vérifiez chaque chemin, car un nom peut être partagé.
 
-Le mode approfondi ne garantit pas l’effacement de toutes les traces. Le Désinstalleur ne vide jamais la corbeille.
+Le mode approfondi ne garantit pas l’effacement de toutes les traces. Soft Uninstaller ne vide jamais la corbeille.
 
 ## Si une application manque
 

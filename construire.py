@@ -10,7 +10,7 @@ BASE = Path(__file__).resolve().parent
 SOURCE = BASE / "paquet"
 control = (SOURCE / "DEBIAN/control").read_text(encoding="utf-8")
 version = re.search("^Version: (.+)$", control, re.MULTILINE).group(1)
-destination = BASE / f"Desinstalleur-Linux-Ubuntu_{version}_all.deb"
+destination = BASE / f"Soft-Uninstaller_{version}_all.deb"
 with TemporaryDirectory(dir=BASE) as tmp:
     stage = Path(tmp) / "paquet"
     shutil.copytree(SOURCE, stage, ignore=shutil.ignore_patterns("__pycache__", "*.pyc", ".*", "*~"))

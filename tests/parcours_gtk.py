@@ -5,7 +5,7 @@ import tempfile
 import sys
 import time
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "paquet/usr/lib/desinstalleur-linux-ubuntu"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "paquet/usr/lib/soft-uninstaller"))
 
 with tempfile.TemporaryDirectory() as directory:
     home = Path(directory)
@@ -14,6 +14,9 @@ with tempfile.TemporaryDirectory() as directory:
                       GSETTINGS_BACKEND="memory")
     if os.geteuid() == 0:
         raise SystemExit("Cet essai requiert une session graphique sans privilèges.")
+    import i18n
+    i18n.save("fr")
+    i18n.activate("fr")
     from catalogue import appimages
     import interface as ui
     from interface import Gtk, GLib
@@ -27,7 +30,7 @@ with tempfile.TemporaryDirectory() as directory:
     portable = Path(str(sample) + ".config")
     (portable / "settings").write_text("réglage")
     ui.inventory = lambda: (appimages(), [])
-    app = ui.Desinstalleur()
+    app = ui.SoftUninstaller()
     app.set_application_id("org.local.TestDesinstalleurLinuxUbuntu")
     app.register(None)
     app.activate()

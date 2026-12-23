@@ -1,4 +1,4 @@
-"""Panneau GTK 3, en français, du Désinstalleur Linux Ubuntu."""
+"""Soft Uninstaller — GTK 3."""
 import os
 import threading
 from functools import lru_cache
@@ -11,13 +11,15 @@ gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk, Pango
 
 from catalogue import SOURCES, folded, inventory
-from operations import DESCRIPTIONS, prepare, execute
+from operations import description, prepare, execute
+import i18n
+from i18n import tr, format_size as fmt_size
+from language_dialog import LanguageDialog, STYLE, direction
 
-TITLE = "Désinstalleur Linux Ubuntu"
-ICON = "desinstalleur-linux-ubuntu"
+TITLE = "Soft Uninstaller"
+ICON = "soft-uninstaller"
 BRAND = Path(__file__).resolve().parents[2] / "share/icons/hicolor/scalable/apps" / (ICON + ".svg")
-FILTERS = [("all", "Toutes les sources"), *SOURCES.items(), ("packages", "Tous les paquets APT")]
-COLUMNS = ("Application", "Éditeur / équipe", "Version", "Source", "Installé le", "Taille")
+COLUMNS = ("app", "publisher", "version", "source", "date", "size")
 CSS = b"""
 .heading {font-size: 150%; font-weight: bold;}
 .subheading {font-size: 112%; font-weight: bold;}
@@ -88,16 +90,6 @@ def picture(app, size):
     return pixbuf(app.icon, fallback, size)
 
 
-def fmt_size(value):
-    if not value:
-        return "—"
-    for unit in ["o", "Ko", "Mo", "Go", "To"]:
-        if value < 1000 or unit == "To":
-            s = f"{value:.1f}".removesuffix(".0").replace(".", ",")
-            return f"{s} {unit}"
-        value /= 1000
-
-
 def sort_value(app, column):
     return (folded(app.name), folded(app.publisher), app.version.casefold(), app.source,
             app.date, app.size)[column]
@@ -121,9 +113,9 @@ def threaded(job, complete):
     threading.Thread(target=worker, daemon=True).start()
 
 
-class Desinstalleur(Gtk.Application):
+class SoftUninstaller(Gtk.Application):
     def __init__(self):
-        super().__init__(application_id="org.local.DesinstalleurLinuxUbuntu",
+        super().__init__(application_id="org.local.SoftUninstaller",
                          flags=Gio.ApplicationFlags.FLAGS_NONE)
         self.win = None
         self.apps = []
@@ -136,93 +128,143 @@ class Desinstalleur(Gtk.Application):
         self.locked = False
         self.chosen = None
         self.last_width = 0
+        self.chooser = None
 
     def do_activate(self):
+        if self.chooser:
+            self.chooser.present()
+            return
         if self.win:
             self.win.present()
             return
         GLib.set_application_name(TITLE)
-        self.win = Gtk.ApplicationWindow(application=self, title=TITLE)
-        monitor = self.win.get_display().get_primary_monitor() or self.win.get_display().get_monitor(0)
-        area = monitor.get_workarea()
-        self.win.set_default_size(min(1090, area.width - 20), min(730, area.height - 90))
-        self.win.set_size_request(730, 470)
-        self.win.connect("delete-event", self.on_close)
-        self.win.connect("key-press-event", self.shortcuts)
+        pref = i18n.preference()
+        i18n.activate(pref)
+        Gtk.Widget.set_default_direction(direction(i18n.current))
         css = Gtk.CssProvider()
-        css.load_from_data(CSS)
-        Gtk.StyleContext.add_provider_for_screen(self.win.get_screen(), css,
+        css.load_from_data(CSS + STYLE)
+        Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), css,
                                                   Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
         theme = Gtk.IconTheme.get_default()
         for base in (Path(GLib.get_user_data_dir()) / "flatpak", Path("/var/lib/flatpak")):
             theme.append_search_path(str(base / "exports/share/icons"))
         theme.connect("changed", self.change_icons)
         try:
-            self.logo = file_icon(BRAND, 44)
-            self.win.set_icon(file_icon(BRAND, 96))
+            self.logo = file_icon(BRAND, 48)
         except GLib.Error:
-            self.logo = pixbuf("package-x-generic", "", 44)
+            self.logo = pixbuf("package-x-generic", "", 48)
+        if os.geteuid() == 0:
+            self.notify(TITLE, tr("root"), True)
+            self.quit()
+            return
+        if pref is None and not self.ask_language():
+            self.quit()
+            return
+        self.build_window()
 
+    def ask_language(self):
+        self.chooser = LanguageDialog(self.win, self.logo, i18n.preference())
+        self.chooser.show_all()
+        accepted = self.chooser.run() == Gtk.ResponseType.OK
+        choice = self.chooser.setting
+        self.chooser.destroy()
+        self.chooser = None
+        if accepted:
+            i18n.activate(choice)
+            Gtk.Widget.set_default_direction(direction(i18n.current))
+        return accepted
+
+    def change_language(self, *_):
+        if self.busy or self.chooser:
+            return
+        previous = i18n.current
+        if not self.ask_language() or previous == i18n.current:
+            return
+        # Recreate the controls to apply new text and RTL geometry, then rescan launchers.
+        old = self.win
+        size, maximized = old.get_size(), old.is_maximized()
+        self.hold()
+        try:
+            old.destroy()
+            self.apps, self.errors, self.chosen = [], [], None
+            self.last_width = 0
+            self.build_window(size, maximized)
+        finally:
+            self.release()
+
+    def build_window(self, size=None, maximized=False):
+        self.win = Gtk.ApplicationWindow(application=self, title=TITLE)
+        monitor = self.win.get_display().get_primary_monitor() or self.win.get_display().get_monitor(0)
+        area = monitor.get_workarea()
+        self.win.set_default_size(*(size or (min(1110, area.width - 20), min(705, area.height - 90))))
+        self.win.set_size_request(730, 470)
+        self.win.connect("delete-event", self.on_close)
+        self.win.connect("key-press-event", self.shortcuts)
+        self.win.set_icon(self.logo)
         header = Gtk.HeaderBar(title=TITLE, show_close_button=True)
         self.win.set_titlebar(header)
-        self.refresh_btn = button("view-refresh", "Actualiser la liste (F5)", self.refresh)
+        self.refresh_btn = button("view-refresh", tr("refresh") + " (F5)", self.refresh)
         header.pack_start(self.refresh_btn)
-        header.pack_end(button("help-about", "Aide et informations", self.about))
-
+        self.language_btn = button("preferences-desktop-locale", tr("language"), self.change_language)
+        self.language_btn.set_label(i18n.current.upper())
+        self.language_btn.set_always_show_image(True)
+        self.language_btn.get_accessible().set_name(tr("language"))
+        header.pack_end(button("help-about", tr("about"), self.about))
+        header.pack_end(self.language_btn)
         self.main = stack()
         self.win.add(self.main)
         self.make_toolbar()
         self.make_views()
         self.make_details()
+        if maximized:
+            self.win.maximize()
         self.win.show_all()
         self.notice.hide()
-        self.sort_button.hide()
+        self.sort_button.set_visible(self.grid_mode)
         self.search.grab_focus()
-        if os.geteuid() == 0:
-            self.notify("Ouverture impossible", "Lancez cette application depuis votre session "
-                        "habituelle. Les droits seront demandés au besoin.", True)
-            self.quit()
-            return
         self.refresh()
 
     def make_toolbar(self):
         bar = style(Gtk.Box(spacing=10), "toolbar-area")
         self.main.pack_start(bar, False, False, 0)
         self.headings = headings = stack(3)
-        self.heading = label("Applications installées", "heading")
-        self.summary = label("Lecture de l’inventaire…", "dim-label")
+        self.heading = label(tr("heading"), "heading")
+        self.summary = label(tr("loading"), "dim-label")
         headings.add(self.heading)
         headings.add(self.summary)
         bar.pack_start(headings, False, False, 0)
         self.search = Gtk.SearchEntry()
-        self.search.set_placeholder_text("Rechercher une application…")
+        self.search.set_placeholder_text(tr("search_apps"))
         self.search.set_width_chars(12)
-        self.search.get_accessible().set_name("Rechercher")
+        self.search.get_accessible().set_name(tr("search"))
         self.search.set_margin_start(12)
         self.search.set_max_length(256)
         self.search.connect("search-changed", self.populate)
         bar.pack_start(self.search, True, True, 0)
         self.source = Gtk.ComboBoxText()
-        for key, name in FILTERS:
+        for key, name in (("all", tr("all")), *SOURCES.items(), ("packages", tr("packages"))):
             self.source.append(key, name)
         self.source.set_active_id("all")
-        self.source.set_tooltip_text("Filtrer par source d’installation")
-        self.source.get_accessible().set_name("Source d’installation")
+        self.source.set_tooltip_text(tr("filter"))
+        self.source.get_accessible().set_name(tr("source"))
         self.source.connect("changed", self.change_source)
         bar.add(self.source)
         self.sort_button = Gtk.MenuButton()
         self.sort_button.set_image(Gtk.Image.new_from_icon_name("view-sort-ascending-symbolic",
                                                                 Gtk.IconSize.BUTTON))
-        self.sort_button.set_tooltip_text("Trier les vignettes")
+        self.sort_button.set_tooltip_text(tr("sort"))
         self.sort_menu = Gtk.Menu()
         self.sort_button.set_popup(self.sort_menu)
         bar.add(self.sort_button)
         switch = style(Gtk.Box(), "linked")
-        self.list_button = button("view-list", "Liste détaillée (Ctrl+1)",
+        self.list_button = button("view-list", tr("list") + " (Ctrl+1)",
                                   lambda *_: self.choose_view(False), True)
-        self.grid_button = button("view-grid", "Grandes icônes (Ctrl+2)",
+        self.grid_button = button("view-grid", tr("grid") + " (Ctrl+2)",
                                   lambda *_: self.choose_view(True), True)
-        self.list_button.set_active(True)
+        self.updating = True
+        self.list_button.set_active(not self.grid_mode)
+        self.grid_button.set_active(self.grid_mode)
+        self.updating = False
         switch.add(self.list_button)
         switch.add(self.grid_button)
         bar.add(switch)
@@ -234,8 +276,8 @@ class Desinstalleur(Gtk.Application):
         self.notice.add(self.spin)
         self.message = label(clip=True)
         self.notice.pack_start(self.message, True, True, 0)
-        self.more = Gtk.Button(label="Détails")
-        self.more.connect("clicked", lambda *_: self.notify("Inventaire incomplet",
+        self.more = Gtk.Button(label=tr("details"))
+        self.more.connect("clicked", lambda *_: self.notify(tr("inventory_error"),
                                                             "\n\n".join(self.errors), True))
         self.notice.add(self.more)
         self.main.pack_start(self.notice, False, False, 0)
@@ -254,11 +296,14 @@ class Desinstalleur(Gtk.Application):
         self.tree.connect("row-activated", self.start)
         self.columns = []
         for i, title in enumerate(COLUMNS):
-            col = Gtk.TreeViewColumn(title=title)
+            col = Gtk.TreeViewColumn(title=tr(title))
             col.set_clickable(True)
             col.set_resizable(True)
             col.set_sizing(Gtk.TreeViewColumnSizing.FIXED)
-            col.set_fixed_width((238, 175, 145, 108, 121, 105)[i])
+            header_text = self.tree.create_pango_layout("")
+            header_text.set_markup("<b>" + GLib.markup_escape_text(tr(title)) + "</b>", -1)
+            header_width = header_text.get_pixel_size()[0] + 34
+            col.set_fixed_width(max(header_width, (228, 165, 142, 105, 122, 114)[i]))
             col.set_min_width((170, 105, 90, 88, 100, 88)[i])
             col.set_expand(i in (0, 1, 2))
             if i == 0:
@@ -269,9 +314,11 @@ class Desinstalleur(Gtk.Application):
             cell = Gtk.CellRendererText(ellipsize=Pango.EllipsizeMode.END)
             if i == 0:
                 cell.props.weight = Pango.Weight.SEMIBOLD
+                if i18n.current == "ar":
+                    cell.props.xpad = 10
             if i == 5:
                 cell.props.xalign = 1
-                cell.props.xpad = 16
+                cell.props.xpad = 10
                 col.set_alignment(0.85)
             col.pack_start(cell, True)
             col.add_attribute(cell, "text", i + 3)
@@ -304,12 +351,12 @@ class Desinstalleur(Gtk.Application):
         empty.set_valign(Gtk.Align.CENTER)
         empty.add(style(Gtk.Image.new_from_icon_name("system-search-symbolic",
                                                       Gtk.IconSize.DIALOG), "dim-label"))
-        self.empty_title = label("Chargement des applications…", "subheading")
+        self.empty_title = label(tr("loading"), "subheading")
         self.empty_text = label("", "dim-label")
         for w in (self.empty_title, self.empty_text):
             w.set_xalign(.5)
             empty.add(w)
-        self.reset = Gtk.Button(label="Réinitialiser les filtres", halign=Gtk.Align.CENTER)
+        self.reset = Gtk.Button(label=tr("reset"), halign=Gtk.Align.CENTER)
         self.reset.connect("clicked", self.reset_filters)
         empty.add(self.reset)
         self.pages.add_named(empty, "empty")
@@ -329,14 +376,14 @@ class Desinstalleur(Gtk.Application):
         details.add(self.subtitle)
         bar.pack_start(details, True, True, 0)
         modes = style(Gtk.Box(valign=Gtk.Align.CENTER), "linked")
-        self.simple = Gtk.RadioButton.new_with_label_from_widget(None, "Simple")
-        self.deep = Gtk.RadioButton.new_with_label_from_widget(self.simple, "En profondeur")
+        self.simple = Gtk.RadioButton.new_with_label_from_widget(None, tr("simple"))
+        self.deep = Gtk.RadioButton.new_with_label_from_widget(self.simple, tr("deep"))
         self.simple.set_active(True)
         for w in (self.simple, self.deep):
             w.set_mode(False)
             modes.add(w)
         bar.add(modes)
-        self.remove = style(Gtk.Button(label="Désinstaller…", valign=Gtk.Align.CENTER),
+        self.remove = style(Gtk.Button(label=tr("remove") + "…", valign=Gtk.Align.CENTER),
                             "destructive-action")
         self.remove.set_image(Gtk.Image.new_from_icon_name("user-trash-symbolic", Gtk.IconSize.BUTTON))
         self.remove.set_always_show_image(True)
@@ -353,8 +400,9 @@ class Desinstalleur(Gtk.Application):
 
     def layout(self):
         width = self.last_width
-        self.columns[1].set_visible(width >= 915)
-        self.columns[4].set_visible(width >= 1010)
+        required = sum(col.get_fixed_width() for col in self.columns)
+        self.columns[1].set_visible(width >= max(905, required - self.columns[4].get_fixed_width() + 24))
+        self.columns[4].set_visible(width >= max(1000, required + 24))
         self.headings.set_visible(width >= 910)
         self.search.set_margin_start(12 if width >= 910 else 0)
         count = max(3, (width - 24) // 172)
@@ -383,16 +431,16 @@ class Desinstalleur(Gtk.Application):
 
     def on_close(self, *_):
         if self.locked:
-            self.notify("Désinstallation en cours", "Attendez la fin de l’opération avant de fermer la fenêtre.")
+            self.notify(tr("busy"), tr("wait"))
             return True
         return False
 
     def change_source(self, *_):
         advanced = self.source.get_active_id() == "packages"
-        self.heading.set_text("Paquets APT" if advanced else "Applications installées")
-        self.columns[0].set_title("Paquet" if advanced else "Application")
-        self.search.set_placeholder_text("Rechercher un paquet…" if advanced else
-                                         "Rechercher une application…")
+        self.heading.set_text(tr("apt_heading") if advanced else tr("heading"))
+        self.columns[0].set_title(tr("package") if advanced else tr("app"))
+        self.search.set_placeholder_text(tr("search_pkgs") if advanced else
+                                         tr("search_apps"))
         self.populate()
 
     def reset_filters(self, *_):
@@ -419,7 +467,7 @@ class Desinstalleur(Gtk.Application):
             col.set_sort_indicator(self.sort_by == i)
             col.set_sort_order(Gtk.SortType.DESCENDING if self.reverse else Gtk.SortType.ASCENDING)
             arrow = (" ↓" if self.reverse else " ↑") if i == self.sort_by else ""
-            item = Gtk.MenuItem(label=COLUMNS[i] + arrow)
+            item = Gtk.MenuItem(label=tr(COLUMNS[i]) + arrow)
             item.connect("activate", lambda _, n=i: self.change_sort(n))
             self.sort_menu.add(item)
         self.sort_menu.show_all()
@@ -433,7 +481,7 @@ class Desinstalleur(Gtk.Application):
     def refresh(self, *_):
         if self.busy:
             return
-        self.set_busy(True, "Lecture des applications installées…")
+        self.set_busy(True, tr("loading"))
         self.reset.hide()
         self.simple.set_active(True)
         threaded(inventory, self.loaded)
@@ -446,7 +494,7 @@ class Desinstalleur(Gtk.Application):
 
     def set_busy(self, busy, text=""):
         self.busy = busy
-        for widget in (self.refresh_btn, self.source, self.search, self.pages,
+        for widget in (self.refresh_btn, self.language_btn, self.source, self.search, self.pages,
                        self.list_button, self.grid_button, self.sort_button):
             widget.set_sensitive(not busy)
         for widget in (self.remove, self.simple, self.deep):
@@ -457,7 +505,7 @@ class Desinstalleur(Gtk.Application):
             self.spin.stop()
         self.spin.set_visible(busy)
         self.more.set_visible(not busy and bool(self.errors))
-        self.message.set_text(text or ("Certaines sources sont indisponibles." if self.errors else ""))
+        self.message.set_text(text or (tr("inventory_error") if self.errors else ""))
         self.notice.set_visible(busy or bool(self.errors))
 
     def populate(self, *_, keep=False):
@@ -487,7 +535,7 @@ class Desinstalleur(Gtk.Application):
                 index = i
             name = app.key if advanced else app.name
             size = fmt_size(app.size)
-            date = "/".join(reversed(app.date.split("-"))) or "—"
+            date = i18n.format_date(app.date)
             caption = GLib.markup_escape_text("\n".join(wrap(name, width=18, max_lines=2,
                                                              placeholder="…")))
             meta = app.source + ("  ·  " + size if app.size else "")
@@ -499,14 +547,12 @@ class Desinstalleur(Gtk.Application):
                                app.publisher or "—", app.version or "—", app.source, date, size,
                                tile, GLib.markup_escape_text(tooltip)])
         total = sum(a.size for a in items)
-        noun = "paquet" if advanced else "application"
-        count = f"{len(items)} {noun}" + ("s" if len(items) > 1 else "")
+        count = i18n.format_count(len(items), advanced)
         self.summary.set_text(count + ("  ·  " + fmt_size(total) if total else ""))
-        self.summary.set_tooltip_text("Somme des tailles disponibles, hors données personnelles.")
+        self.summary.set_tooltip_text(tr("sum"))
         if not items:
-            self.empty_title.set_text("Aucun résultat" if query else "Aucune application à afficher")
-            self.empty_text.set_text("Essayez un autre nom ou une autre source." if query else
-                                     "Vérifiez le filtre ou actualisez l’inventaire.")
+            self.empty_title.set_text(tr("no_results") if query else tr("empty"))
+            self.empty_text.set_text(tr("try_again"))
             self.reset.set_visible(bool(query) or current != "all")
             self.pages.set_visible_child_name("empty")
         else:
@@ -549,14 +595,14 @@ class Desinstalleur(Gtk.Application):
             self.art.set_from_pixbuf(picture(app, 44))
             title = app.name
             subtitle = "  ·  ".join(filter(None, (app.detail, app.source, fmt_size(app.size) if app.size else "")))
-            self.simple.set_tooltip_text(DESCRIPTIONS[app.kind][0])
-            self.deep.set_tooltip_text(DESCRIPTIONS[app.kind][1])
+            self.simple.set_tooltip_text(description(app.kind, False))
+            self.deep.set_tooltip_text(description(app.kind, True))
         else:
             self.art.set_from_pixbuf(self.logo)
-            title = "Sélectionnez une application"
-            subtitle = "Vérifiez les détails avant de confirmer."
-            self.simple.set_tooltip_text("Désinstallation standard")
-            self.deep.set_tooltip_text("Options de nettoyage selon la source")
+            title = tr("select")
+            subtitle = tr("review")
+            self.simple.set_tooltip_text(tr("simple"))
+            self.deep.set_tooltip_text(tr("deep"))
         for w, value in ((self.title, title), (self.subtitle, subtitle)):
             w.set_text(value)
             w.set_tooltip_text(value)
@@ -567,40 +613,39 @@ class Desinstalleur(Gtk.Application):
         if self.busy or self.chosen is None:
             return
         app, deep = self.chosen, self.deep.get_active()
-        self.set_busy(True, "Vérification de la désinstallation…")
+        self.set_busy(True, tr("checking"))
         threaded(lambda: prepare(app, deep), self.ready)
 
     def ready(self, plan, error):
         if error:
             self.set_busy(False)
-            self.notify("Désinstallation impossible", error, True)
+            self.notify(tr("cant_remove"), error, True)
             return
         selected = self.confirm(plan)
         if selected is None:
             self.set_busy(False)
             return
         self.locked = True
-        self.set_busy(True, "Désinstallation en cours…")
+        self.set_busy(True, tr("busy"))
         threaded(lambda: execute(plan, selected), self.finished)
 
     def finished(self, skipped, error):
         self.locked = False
         self.set_busy(False)
         if error:
-            self.notify("Désinstallation interrompue", error, True)
+            self.notify(tr("interrupted"), error, True)
         elif skipped:
-            self.notify("Logiciel désinstallé", "Ces éléments n’ont pas pu être mis à la "
-                        "corbeille et ont été conservés.\n\n" + "\n".join(skipped), True)
+            self.notify(tr("done"), tr("kept") + "\n\n" + "\n".join(skipped), True)
         else:
-            text = ("Le fichier a été déplacé dans la corbeille." if self.chosen.kind == "appimage"
-                    else f"« {self.chosen.name} » a été désinstallé.")
-            self.notify("Désinstallation terminée", text)
+            text = (tr("trashed") if self.chosen.kind == "appimage"
+                    else tr("removed", name=self.chosen.name))
+            self.notify(tr("done"), text)
         self.refresh()
 
     def dialog(self, title):
         box = Gtk.Dialog(title=title, transient_for=self.win, modal=True, resizable=True,
                          destroy_with_parent=True)
-        box.set_default_size(510, -1)
+        box.set_default_size(550, -1)
         box.get_content_area().set_border_width(10)
         return box
 
@@ -615,66 +660,61 @@ class Desinstalleur(Gtk.Application):
         item = label(text, *classes)
         item.set_line_wrap(True)
         item.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
-        item.set_max_width_chars(52)
+        item.set_max_width_chars(48)
         item.set_selectable(selectable)
         area.add(item)
         return item
 
     def confirm(self, plan):
         app = plan.app
-        box = self.dialog("Confirmer la désinstallation")
+        box = self.dialog(tr("confirm"))
         area = stack(12)
         area.set_border_width(12)
         header = Gtk.Box(spacing=14)
         header.add(Gtk.Image.new_from_pixbuf(picture(app, 52)))
         text = stack(4)
         self.paragraph(text, app.name, "heading")
-        mode = "En profondeur" if plan.deep else "Simple"
-        self.paragraph(text, app.source + "  ·  Désinstallation " + mode.lower(), "dim-label")
+        mode = tr("deep") if plan.deep else tr("simple")
+        self.paragraph(text, app.source + "  ·  " + mode, "dim-label")
         header.pack_start(text, True, True, 0)
         area.add(header)
         area.add(Gtk.Separator())
         self.paragraph(area, plan.explanation)
         if plan.removals:
-            self.paragraph(area, "Paquets concernés par la simulation APT", "subheading")
+            self.paragraph(area, tr("apt_list"), "subheading")
             labels = {a.key: a.name for a in self.apps if a.kind == "apt" and a.desktop}
             lines = []
             for key in plan.removals:
                 name = labels.get(key)
                 lines.append(f"{name} ({key})" if name and name != key else key)
             if len(lines) > 1:
-                self.paragraph(area, "Attention, APT retirera aussi les autres paquets de cette liste.")
+                self.paragraph(area, tr("extra"))
             self.paragraph(area, "\n".join("•  " + line for line in lines), selectable=True)
             others = sorted(set(app.aliases) - {app.name})
             if others:
-                self.paragraph(area, "Autres lanceurs du paquet — " + ", ".join(others))
+                self.paragraph(area, tr("launchers") + " — " + ", ".join(others))
         else:
             self.paragraph(area, app.detail, "dim-label", selectable=True)
         options = []
         if plan.optional:
             area.add(Gtk.Separator())
-            self.paragraph(area, "À mettre aussi à la corbeille", "subheading")
-            self.paragraph(area, "Vérifiez chaque chemin. Ces dossiers peuvent contenir des "
-                           "fichiers personnels ou servir à une autre application.", "dim-label")
+            self.paragraph(area, tr("optional"), "subheading")
+            self.paragraph(area, tr("paths"), "dim-label")
             for item in plan.optional:
                 check = Gtk.CheckButton()
                 self.paragraph(check, str(item.path))
                 area.add(check)
                 options.append((check, item))
         elif plan.deep and app.kind in ("apt", "pipx", "appimage"):
-            self.paragraph(area, "Aucun élément personnel supplémentaire détecté. "
-                           "Les autres fichiers de votre compte seront conservés.", "dim-label")
-        elif not plan.deep and app.kind == "apt":
-            self.paragraph(area, "Les réglages personnels de votre compte sont conservés.", "dim-label")
+            self.paragraph(area, tr("nothing_extra"), "dim-label")
         self.content(box, area)
-        cancel = box.add_button("Annuler", Gtk.ResponseType.CANCEL)
-        action = style(box.add_button("Désinstaller", Gtk.ResponseType.OK), "destructive-action")
+        cancel = box.add_button(tr("cancel"), Gtk.ResponseType.CANCEL)
+        action = style(box.add_button(tr("remove"), Gtk.ResponseType.OK), "destructive-action")
         if len(plan.removals) > 1 or (plan.deep and app.kind in ("snap", "flatpak")):
             if app.kind == "flatpak":
                 self.paragraph(area, str(Path.home() / ".var/app" / app.key), selectable=True)
             ack = Gtk.CheckButton()
-            self.paragraph(ack, f"J’accepte le retrait des {len(plan.removals)} paquets."
-                           if plan.removals else "J’accepte la suppression de ces données.")
+            self.paragraph(ack, tr("ack_packages" if plan.removals else "ack_data"))
             area.add(ack)
             action.set_sensitive(False)
             ack.connect("toggled", lambda w: action.set_sensitive(w.get_active()))
@@ -695,20 +735,12 @@ class Desinstalleur(Gtk.Application):
         self.paragraph(area, title, "subheading")
         self.paragraph(area, body, selectable=warning)
         self.content(box, area)
-        box.add_button("Fermer", Gtk.ResponseType.CLOSE)
+        box.add_button(tr("close"), Gtk.ResponseType.CLOSE)
         box.show_all()
         box.run()
         box.destroy()
 
     def about(self, *_):
-        self.notify(TITLE + "  ·  2.0.0",
-                    "Sélectionnez une application, choisissez le mode puis cliquez sur "
-                    "« Désinstaller… ». Vous pourrez annuler après avoir lu le récapitulatif.\n\n"
-                    "Le mode simple utilise la procédure habituelle. Le mode en profondeur "
-                    "peut aussi retirer des réglages ou des données, selon le format.\n\n"
-                    "La source « Tous les paquets APT » inclut des composants techniques. "
-                    "Une partie des paquets système est protégée.\n\n"
-                    "Les tailles connues sont indicatives. La date provient des journaux dpkg. "
-                    "L’équipe de maintenance peut apparaître à la place de l’éditeur. "
-                    "Un tiret indique une information indisponible.\n\n"
-                    "Ctrl+F pour chercher  ·  Ctrl+1 et Ctrl+2 pour changer de vue  ·  F5 pour actualiser.")
+        keys = (("Ctrl+F", "search"), ("Ctrl+1", "list"), ("Ctrl+2", "grid"), ("F5", "refresh"))
+        shortcuts = "\n".join(k + "   ·   " + tr(action) for k, action in keys)
+        self.notify(TITLE + "  ·  3.0.0", "\n\n".join([tr("help_modes"), tr("help_meta"), shortcuts]))

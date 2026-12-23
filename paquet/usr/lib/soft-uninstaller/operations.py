@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from gi.repository import Gio, GLib
+from i18n import tr
 
 from catalogue import (App, FLAT_ID, FLATPAK, PIP_ID, PKG_ID, SNAP_ID, SNAP, command,
                        flatpaks, image_directories, image_links, package_list, pipx_apps,
@@ -14,30 +15,10 @@ from catalogue import (App, FLAT_ID, FLATPAK, PIP_ID, PKG_ID, SNAP_ID, SNAP, com
 
 AUTH = ("/usr/bin/pkexec", "--disable-internal-agent")
 APT = "/usr/bin/apt-get"
-DESCRIPTIONS = {
-    "apt": (
-        "APT retire le logiciel et conserve les fichiers de configuration gérés par le paquet.",
-        "APT purge le logiciel et les fichiers de configuration des paquets indiqués. "
-        "Les autres dépendances inutilisées restent en place."),
-    "snap": (
-        "Snap retire toutes les révisions et leurs données actives pour tous les comptes. Une sauvegarde "
-        "temporaire est normalement créée si les instantanés sont activés.",
-        "Snap retire toutes les révisions et leurs données pour tous les comptes, "
-        "sans créer de sauvegarde. Les anciennes sauvegardes sont conservées."),
-    "flatpak": (
-        "Flatpak désinstalle cette version et conserve le profil de votre compte.",
-        "Flatpak désinstalle cette version et efface définitivement le profil de votre "
-        "compte, y compris ses réglages, ses autorisations et les fichiers qu’il contient."),
-    "appimage": (
-        "Le fichier AppImage ira dans la corbeille. Les réglages et les raccourcis resteront en place.",
-        "Le fichier AppImage ira dans la corbeille. Vous pouvez y joindre les dossiers "
-        "portables et les raccourcis qui pointent directement vers ce fichier."),
-    "pipx": (
-        "Pipx retire l’environnement Python de cet outil et ses commandes. "
-        "Les réglages et le cache personnels sont conservés.",
-        "Pipx retire l’environnement Python et ses commandes. Vous pouvez aussi "
-        "mettre à la corbeille le cache et les réglages repérés pour cet outil."),
-}
+
+
+def description(kind, deep):
+    return tr(kind + ("_deep" if deep else "_simple"))
 
 
 @dataclass(frozen=True)
@@ -56,7 +37,7 @@ class Plan:
 
     @property
     def explanation(self):
-        return DESCRIPTIONS[self.app.kind][int(self.deep)]
+        return description(self.app.kind, self.deep)
 
 
 def fail(message):
@@ -65,32 +46,31 @@ def fail(message):
 
 def simulate(app, deep):
     if not PKG_ID.fullmatch(app.key) or protected(app.key):
-        fail("Ce paquet est protégé ou son identifiant est invalide.")
+        fail(tr("invalid"))
     installed, blocked = package_list()
     if not any(key == app.key and version == app.version for key, _, version, *_ in installed):
-        fail("Ce paquet a changé ou n’est plus installé. Actualisez la liste.")
+        fail(tr("changed"))
     action = "purge" if deep else "remove"
     options = ("-y", "-o", "APT::Get::AutomaticRemove=false", "-o",
                "APT::Get::Purge=" + ("true" if deep else "false"), action, "--", app.key)
     result = command([APT, "-s", *options], timeout=60)
     if result.returncode:
-        fail((result.stderr or result.stdout).strip() or "Échec de la simulation APT.")
+        fail(tr("simulation") + "\n" + (result.stderr or result.stdout).strip()[-2400:])
     if re.search(r"^(?:Inst|Conf)\s", result.stdout, re.M):
-        fail("APT prévoit aussi des installations ou des reconfigurations. "
-             "Aucune modification ne sera effectuée.")
+        fail(tr("unplanned"))
     changes = re.findall(r"^(Remv|Purg)\s+(\S+)", result.stdout, re.M)
     names = tuple(name for _, name in changes)
     if not names or not any(name.partition(":")[0] == app.key.partition(":")[0] for name in names):
-        fail("APT ne prévoit pas le retrait du paquet demandé.")
+        fail(tr("simulation"))
     if not deep and any(op == "Purg" for op, _ in changes):
-        fail("La simulation prévoit une purge en mode simple.")
+        fail(tr("simulation"))
     if deep and not any(op == "Purg" and n.partition(":")[0] == app.key.partition(":")[0]
                         for op, n in changes):
-        fail("La purge du paquet demandé n’a pas pu être vérifiée.")
+        fail(tr("simulation"))
     if any(not PKG_ID.fullmatch(n) or protected(n) or n.partition(":")[0] in blocked for n in names):
-        fail("La désinstallation toucherait un composant système protégé.\n" + ", ".join(names))
+        fail(tr("protected") + "\n" + ", ".join(names))
     if len(names) > 8:
-        fail("Plus de huit paquets seraient retirés. Par sécurité, l’opération est bloquée.")
+        fail(tr("limit"))
     return (*AUTH, APT, *options), names
 
 
@@ -110,7 +90,7 @@ def check_image(app):
     path = Path(app.key)
     if (path.suffix.lower() != ".appimage" or path.parent not in image_directories()
             or not path.is_file() or not safe_local_file(path) or stamp(path) != app.stamp):
-        fail("Le fichier AppImage a changé ou son emplacement n’est pas sûr.")
+        fail(tr("unsafe_image"))
 
 
 def candidates(app):
@@ -143,38 +123,38 @@ def prepare(app, deep):
         args, removals = simulate(app, deep)
     elif app.kind == "snap" and SNAP_ID.fullmatch(key) and not snap_protected(key):
         if not any(other.identity == app.identity for other in snaps()):
-            fail("Cette application Snap a changé. Actualisez la liste.")
+            fail(tr("changed"))
         args = (*AUTH, SNAP, "remove") + (("--purge",) if deep else ()) + (key,)
     elif app.kind == "flatpak" and FLAT_ID.fullmatch(key) and app.scope in ("system", "user"):
         if not re.fullmatch(re.escape(key) + r"/[A-Za-z0-9_-]+/[A-Za-z0-9._-]+", app.ref):
-            fail("Référence Flatpak invalide.")
+            fail(tr("invalid"))
         same_id = [other for other in flatpaks() if other.key == key]
         if not any(other.identity == app.identity and other.version == app.version for other in same_id):
-            fail("Cette installation Flatpak a changé. Actualisez la liste.")
+            fail(tr("changed"))
         if deep:
             if len(same_id) != 1:
-                fail("Profil Flatpak partagé ou installation modifiée. Utilisez le mode simple.")
+                fail(tr("shared"))
             profile = Path.home() / ".var/app" / key
             if profile.resolve() != profile or (profile.exists() and not safe_local_file(profile)):
-                fail("Le profil Flatpak n’est pas un dossier personnel sûr. Utilisez le mode simple.")
+                fail(tr("shared"))
         # Flatpak appelle lui-même Polkit, même pour le système. Garder le bon HOME.
         args = (FLATPAK, "uninstall", "--" + app.scope, "-y", "--noninteractive")
         args += (("--delete-data",) if deep else ()) + ("app/" + app.ref,)
     elif app.kind == "pipx" and PIP_ID.fullmatch(key):
         if app not in pipx_apps():
-            fail("Cet outil Pipx a changé. Actualisez la liste.")
+            fail(tr("changed"))
         args = ("pipx", "uninstall", key)
     elif app.kind == "appimage":
         check_image(app)
         args = ()
     else:
-        fail("Ce logiciel est protégé ou son identifiant est invalide.")
+        fail(tr("invalid"))
     return Plan(app, bool(deep), args, removals, candidates(app) if deep else ())
 
 
 def trash(path):
     if not Gio.File.new_for_path(str(path)).trash(None):
-        fail("La corbeille est indisponible.")
+        fail(tr("trash_error"))
 
 
 def execute(plan, selected):
@@ -182,20 +162,19 @@ def execute(plan, selected):
     fresh = prepare(plan.app, plan.deep)
     if (fresh.args != plan.args or fresh.removals != plan.removals
             or not set(selected) <= set(plan.optional) & set(fresh.optional)):
-        fail("Le contenu de la désinstallation a changé. Actualisez la liste et recommencez.")
+        fail(tr("changed"))
     if not plan.args:
         trash(Path(plan.app.key))
     else:
         if not shutil.which(plan.args[0]):
             if plan.args[0] == AUTH[0]:
-                fail("Le service d’autorisation graphique pkexec est indisponible.")
-            fail("Outil indisponible — " + plan.args[0])
+                fail(tr("missing") + " — pkexec")
+            fail(tr("missing") + " — " + plan.args[0])
         result = command(plan.args, timeout=None)
         if result.returncode:
             if plan.args[0] == AUTH[0] and result.returncode in (126, 127):
-                fail("Autorisation annulée ou refusée. Vérifiez que l’agent Polkit du bureau est actif.")
-            fail((result.stderr.strip() or result.stdout.strip())[-3000:]
-                 or "L’outil de désinstallation n’a pas pu terminer l’opération.")
+                fail(tr("auth"))
+            fail(tr("cant_remove") + "\n" + (result.stderr.strip() or result.stdout.strip())[-3000:])
     skipped = []
     for item in selected:
         try:

@@ -1,11 +1,12 @@
 Package: desinstalleur-linux-ubuntu
-Version: 2.0.0
+Version: 3.0.0
+Provides: soft-uninstaller
 Section: admin
 Priority: optional
 Architecture: all
 Depends: python3 (>= 3.10), python3-gi, gir1.2-gtk-3.0 (>= 3.24), apt, dpkg, pkexec | policykit-1, librsvg2-common
+Recommends: fonts-noto-core, fonts-noto-cjk
 Maintainer: Assistance locale <root@localhost>
-Description: Désinstalleur graphique en français pour Ubuntu
- Panneau GTK avec icônes, recherche et vues en liste ou en grille.
- Désinstallation simple ou en profondeur pour les applications APT/DEB,
- Snap, Flatpak, AppImage et Pipx. Simulation préalable pour APT.
+Description: Soft Uninstaller – graphical application uninstaller for Ubuntu
+ Manage APT/DEB, Snap, Flatpak, AppImage and Pipx software in GTK 3.
+ Choose between standard removal and deep cleaning in ten languages.

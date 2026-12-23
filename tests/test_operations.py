@@ -8,7 +8,9 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "paquet/usr/lib/desinstalleur-linux-ubuntu"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "paquet/usr/lib/soft-uninstaller"))
+import i18n
+i18n.activate("fr")
 import catalogue as cat
 import operations as op
 from catalogue import App

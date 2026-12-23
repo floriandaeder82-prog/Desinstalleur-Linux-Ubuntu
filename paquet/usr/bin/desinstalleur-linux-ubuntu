@@ -1,10 +1,2 @@
-#!/usr/bin/python3 -IB
-"""Point d’entrée du Désinstalleur Linux Ubuntu."""
-import sys
-from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib/desinstalleur-linux-ubuntu"))
-from interface import Desinstalleur
-
-if __name__ == "__main__":
-    sys.exit(Desinstalleur().run(sys.argv))
+#!/bin/sh
+exec /usr/bin/soft-uninstaller "$@"

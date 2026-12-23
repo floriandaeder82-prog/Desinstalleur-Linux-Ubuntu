@@ -1,4 +1,4 @@
-"""Inventaire local du Désinstalleur Linux Ubuntu. Ne lance jamais les applications."""
+"""Inventaire local de Soft Uninstaller. Ne lance jamais les applications."""
 import gzip
 import json
 import os
@@ -11,6 +11,7 @@ from pathlib import Path
 from unicodedata import normalize, combining
 
 from gi.repository import GLib
+from i18n import tr, launcher_locale
 
 SOURCES = {"apt": "APT / DEB", "snap": "Snap", "flatpak": "Flatpak",
            "appimage": "AppImage", "pipx": "Pipx"}
@@ -65,7 +66,7 @@ class App:
     @property
     def detail(self):
         if self.kind == "flatpak":
-            scope = "utilisateur" if self.scope == "user" else "système"
+            scope = tr("scope_user" if self.scope == "user" else "scope_system")
             return f"{self.ref} · {scope}"
         return self.key
 
@@ -90,7 +91,7 @@ def read(args):
     result = command(args)
     if result.returncode:
         raise RuntimeError(result.stderr.strip() or result.stdout.strip()
-                           or "Inventaire indisponible.")
+                           or tr("inventory_error"))
     return result.stdout
 
 
@@ -115,7 +116,7 @@ def launcher(path):
         data = {}
         for key in ("Name", "Icon", "Type", "NoDisplay", "Hidden", "Exec", "X-SnapInstanceName"):
             try:
-                data[key] = (file.get_locale_string(section, key, "fr") if key == "Name"
+                data[key] = (file.get_locale_string(section, key, launcher_locale()) if key == "Name"
                              else file.get_string(section, key))
             except GLib.Error:
                 data[key] = ""
